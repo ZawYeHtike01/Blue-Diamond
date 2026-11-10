@@ -15,47 +15,14 @@ import { motion } from "motion/react";
 import { useNavigate } from "react-router-dom";
 import { db } from "../../firebase/firebase";
 import { useApp } from "../App";
+import MemberNoteAdmin from "../pages/MemberNoteAdmin";
 
-const ALBUMS = [
-  {
-    id: "01",
-    title: "Kaung Khant Kyaw",
-    year: "2025",
-    type: "MEMBER",
-    tracks: 11,
-    tag: "Guitarist",
-    color: "#3b82f6",
-    img: "https://images.unsplash.com/photo-1765224747205-3c9c23f0553c?w=600&h=800&fit=crop&auto=format",
-    desc: "Their landmark debut — eleven tracks of compressed post-rock clarity and devastating beauty.",
-  },
-  {
-    id: "02",
-    title: "ZAW YE HTIKE",
-    year: "2025",
-    type: "MEMBER",
-    tracks: 6,
-    tag: "Guitarist",
-    color: "#1d4ed8",
-    img: "https://images.unsplash.com/photo-1765224747170-be7b97010052?w=600&h=800&fit=crop&auto=format",
-    desc: "Six tracks recorded live in a single night — raw, uncompressed, and essential.",
-  },
-  {
-    id: "03",
-    title: "AYE MYAT MON",
-    year: "2025",
-    type: "Vacalist",
-    tracks: 2,
-    tag: "Vacalist",
-    color: "#60a5fa",
-    img: "https://images.unsplash.com/photo-1549046701-6bd11cf71796?w=600&h=800&fit=crop&auto=format",
-    desc: "The debut single that introduced Blue Diamond to the world. Still devastating.",
-  },
-];
+
 
 const PAGE_SIZE = 2;
 
 export default function AdminHome() {
-  const [selectedAlbum, setSelectedAlbum] = useState<number | null>(null);
+  
   const [newsLoading, setNewsLoading] = useState(false);
   const loadingRef = useRef(false);
   const navigate = useNavigate();
@@ -407,6 +374,21 @@ export default function AdminHome() {
                 </div>
 
                 <div className="h-px flex-1 bg-border" />
+                <button
+                  type="button"
+                  onClick={() => navigate("/admin/newslist")}
+                  className="
+                    inline-block cursor-pointer border
+                    border-foreground/30 bg-transparent
+                    px-4 py-3 text-sm font-bold uppercase
+                    tracking-widest text-foreground
+                    transition-colors duration-200
+                    hover:border-primary hover:text-primary
+                  "
+                  style={{ fontFamily: "'Barlow Condensed', sans-serif" }}
+                >
+                  + Add
+                </button>
               </div>
 
               {/* NEWS title + MORE button */}
@@ -423,21 +405,7 @@ export default function AdminHome() {
                 >
                   NEWS
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => navigate("/admin/newslist")}
-                  className="
-                    inline-block cursor-pointer border
-                    border-foreground/30 bg-transparent
-                    px-4 py-3 text-sm font-bold uppercase
-                    tracking-widest text-foreground
-                    transition-colors duration-200
-                    hover:border-primary hover:text-primary
-                  "
-                  style={{ fontFamily: "'Barlow Condensed', sans-serif" }}
-                >
-                  + Add
-                </button>
+                
               </div>
             </Reveal>
 
@@ -559,175 +527,7 @@ export default function AdminHome() {
           id="member_note"
           className="bg-secondary py-24 scroll-mt-14 md:py-36"
         >
-          <div className="px-6 md:px-16">
-            <Reveal>
-              <div className="mb-4 flex items-center gap-5">
-                <div
-                  className="text-[11px] uppercase tracking-[0.35em] text-primary"
-                  style={{
-                    fontFamily: "'Barlow Condensed', sans-serif",
-                    fontWeight: 700,
-                  }}
-                >
-                  HEllO
-                </div>
-
-                <div className="h-px flex-1 bg-border" />
-              </div>
-
-              <h2
-                className="
-                  mb-16 text-5xl font-black uppercase
-                  leading-none text-foreground md:mb-24 md:text-7xl
-                "
-                style={{ fontFamily: "'Big Shoulders Display', sans-serif" }}
-              >
-                MEMBER'S NOTE
-              </h2>
-            </Reveal>
-
-            <div className="grid gap-4 md:grid-cols-1 md:gap-6">
-              {ALBUMS.map((album, i) => (
-                <Reveal key={album.id} delay={i * 0.12} direction="up">
-                  <motion.div
-                    whileHover={{ y: -5 }}
-                    transition={{ duration: 0.25 }}
-                    className="
-                      group cursor-pointer overflow-hidden
-                      border border-border bg-card
-                      transition-all duration-300 hover:border-primary
-                    "
-                    onClick={() =>
-                      setSelectedAlbum(selectedAlbum === i ? null : i)
-                    }
-                  >
-                    <div className="relative aspect-[3/4] overflow-hidden bg-muted">
-                      <img
-                        src={album.img}
-                        alt={album.title}
-                        className="
-                          h-full w-full object-cover opacity-75
-                          transition-all duration-500
-                          group-hover:scale-105 group-hover:opacity-90
-                        "
-                      />
-
-                      <div
-                        className="
-                          absolute left-4 top-4 px-3 py-1
-                          text-[10px] font-bold tracking-widest
-                          text-primary-foreground
-                        "
-                        style={{
-                          backgroundColor: album.color,
-                          fontFamily: "'Barlow Condensed', sans-serif",
-                        }}
-                      >
-                        {album.tag}
-                      </div>
-
-                      <div
-                        className="
-                          absolute bottom-4 right-4 text-6xl
-                          font-black leading-none text-white/10
-                        "
-                        style={{
-                          fontFamily: "'Big Shoulders Display', sans-serif",
-                        }}
-                      >
-                        {album.id}
-                      </div>
-                    </div>
-
-                    <div className="p-5 md:p-6">
-                      <div
-                        className="mb-1 text-[10px] tracking-widest text-muted-foreground"
-                        style={{
-                          fontFamily: "'Barlow Condensed', sans-serif",
-                          fontWeight: 600,
-                        }}
-                      >
-                        {album.type} — {album.year}
-                      </div>
-
-                      <h3
-                        className="
-                          mb-2 text-2xl font-black uppercase
-                          text-foreground transition-colors
-                          group-hover:text-primary
-                        "
-                        style={{
-                          fontFamily: "'Big Shoulders Display', sans-serif",
-                        }}
-                      >
-                        {album.title}
-                      </h3>
-
-                      <div
-                        className="mb-4 text-[11px] text-muted-foreground"
-                        style={{
-                          fontFamily: "'Barlow Condensed', sans-serif",
-                        }}
-                      >
-                        {album.tracks} TRACKS
-                      </div>
-
-                      {selectedAlbum === i && (
-                        <p
-                          className="
-                            mb-4 border-t border-border pt-4
-                            text-sm font-light leading-relaxed
-                            text-muted-foreground
-                          "
-                        >
-                          {album.desc}
-                        </p>
-                      )}
-
-                      <button
-                        type="button"
-                        className="
-                          flex items-center gap-2 text-[11px]
-                          font-bold uppercase tracking-widest
-                          text-primary transition-colors hover:text-foreground
-                        "
-                        style={{
-                          fontFamily: "'Barlow Condensed', sans-serif",
-                        }}
-                      >
-                        {selectedAlbum === i ? "CLOSE ✕" : "DETAILS →"}
-                      </button>
-                    </div>
-                  </motion.div>
-                </Reveal>
-              ))}
-            </div>
-          </div>
-
-          <Reveal delay={0.1}>
-            <div
-              style={{
-                width: "100%",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                marginTop: "2rem",
-              }}
-            >
-              <button
-                type="button"
-                className="
-                  cursor-pointer border-0 bg-primary
-                  px-4 py-2 text-[10px] font-black
-                  tracking-widest text-primary-foreground
-                  transition-colors duration-150 hover:bg-foreground
-                "
-                style={{ fontFamily: "'Barlow Condensed', sans-serif" }}
-              >
-                MORES →
-              </button>
-            </div>
-          </Reveal>
+          <MemberNoteAdmin/>
         </section>
 
         {/* BRAND */}

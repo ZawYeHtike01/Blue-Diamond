@@ -26,6 +26,16 @@ service cloud.firestore {
         && resource.data.authorUid == request.auth.uid;
     }
 
+    // Member Notes
+    match /memberNotes/{noteId} {
+
+      // Public users can read Member Notes
+      allow read: if true;
+
+      // All authenticated users can Create, Update, Delete
+      allow create, update, delete: if request.auth != null;
+    }
+
     // Lunch Music Requests
     match /lunchMusicRequests/{requestId} {
 

@@ -226,7 +226,7 @@ export default function NewsList() {
       <button
         type="button"
         onClick={() => navigate(`/admin/#${news}`)}
-        className="mb-8 text-xl font-bold transition-opacity hover:opacity-70"
+        className="mb-8  text-xl font-bold transition-opacity hover:opacity-70"
         style={{ position: "fixed", cursor: "pointer" }}
       >
         ← 戻す
