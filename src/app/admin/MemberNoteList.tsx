@@ -1,13 +1,23 @@
+
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { doc, deleteDoc, Timestamp } from "firebase/firestore";
+import type { Timestamp } from "firebase/firestore";
+import { httpsCallable } from "firebase/functions";
 
 import { onAuthStateChanged } from "firebase/auth";
 
-import { AlertTriangle, Trash2, Search } from "lucide-react";
+import {
+  AlertTriangle,
+  Trash2,
+  Search,
+} from "lucide-react";
 
-import { db, auth } from "../../firebase/firebase";
+import {
+  auth,
+  functions,
+} from "../../firebase/firebase";
+
 import { useApp } from "../App";
 
 // =================================
@@ -21,6 +31,7 @@ interface MemberNote {
   type: string;
   tag: string;
   imageUrl: string;
+  imageFileId?: string;
   note: string;
   createdAt: Timestamp | null;
 }
@@ -30,26 +41,37 @@ const ITEMS_PER_PAGE = 3;
 export default function MemberNoteList() {
   const navigate = useNavigate();
 
-  const { setGlobalMsg, memberNotes, memberNotesLoading } = useApp();
+  const {
+    setGlobalMsg,
+    memberNotes,
+    memberNotesLoading,
+  } = useApp();
 
   const [isLoggedIn, setIsLoggedIn] = useState(false);
 
   const [searchTerm, setSearchTerm] = useState("");
-  const [visibleCount, setVisibleCount] = useState(ITEMS_PER_PAGE);
+
+  const [visibleCount, setVisibleCount] =
+    useState(ITEMS_PER_PAGE);
 
   // Delete Modal
-  const [selectedMember, setSelectedMember] = useState<MemberNote | null>(null);
+  const [selectedMember, setSelectedMember] =
+    useState<MemberNote | null>(null);
 
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] =
+    useState<string | null>(null);
 
   // =================================
   // Authentication
   // =================================
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      setIsLoggedIn(!!user);
-    });
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      (user) => {
+        setIsLoggedIn(!!user);
+      }
+    );
 
     return () => unsubscribe();
   }, []);
@@ -58,29 +80,26 @@ export default function MemberNoteList() {
   // Search
   // =================================
 
-  const filteredMembers = memberNotes.filter((member) => {
-    const search = searchTerm.trim().toLowerCase();
+  const filteredMembers = memberNotes.filter(
+    (member) => {
+      const search = searchTerm.trim().toLowerCase();
 
-    if (!search) return true;
+      if (!search) return true;
 
-    return (
-      member.name.toLowerCase().includes(search) ||
-      member.tag.toLowerCase().includes(search) ||
-      member.type.toLowerCase().includes(search) ||
-      member.since.toLowerCase().includes(search) ||
-      member.note.toLowerCase().includes(search)
-    );
-  });
+      return (
+        member.name.toLowerCase().includes(search) ||
+        member.tag.toLowerCase().includes(search) ||
+        member.type.toLowerCase().includes(search) ||
+        member.since.toLowerCase().includes(search) ||
+        member.note.toLowerCase().includes(search)
+      );
+    }
+  );
 
-  const visibleMembers = filteredMembers.slice(0, visibleCount);
-
-  // =================================
-  // Navigate to Update Page
-  // =================================
-
-  const handleUpdate = (member: MemberNote) => {
-    navigate(`/admin/member-notes/edit/${member.id}`);
-  };
+  const visibleMembers = filteredMembers.slice(
+    0,
+    visibleCount
+  );
 
   // =================================
   // Open Delete Modal
@@ -95,28 +114,41 @@ export default function MemberNoteList() {
   // =================================
 
   const confirmDelete = async () => {
-    if (!selectedMember || deletingId !== null) return;
+    if (!selectedMember || deletingId !== null) {
+      return;
+    }
 
     const memberId = selectedMember.id;
 
     setDeletingId(memberId);
 
     try {
-      await deleteDoc(doc(db, "memberNotes", memberId));
+      const deleteMember = httpsCallable<
+        { memberId: string },
+        { success: boolean; message: string }
+      >(
+        functions,
+        "deleteMemberNote"
+      );
+
+      await deleteMember({
+        memberId,
+      });
 
       setSelectedMember(null);
 
-      setGlobalMsg({
-        type: "success",
-        message: "Member Note deleted successfully!",
-      });
+      setGlobalMsg(
+        "Member Note and Image deleted successfully!"
+      );
     } catch (error) {
-      console.error("Delete Member Error:", error);
+      console.error(
+        "Delete Member Error:",
+        error
+      );
 
-      setGlobalMsg({
-        type: "error",
-        message: "Failed to delete Member Note.",
-      });
+      setGlobalMsg(
+        "Failed to delete Member Note. Please try again."
+      );
     } finally {
       setDeletingId(null);
     }
@@ -128,7 +160,9 @@ export default function MemberNoteList() {
 
   return (
     <section className="mx-auto w-full max-w-5xl px-6 py-12 md:px-10">
+
       {/* Header */}
+
       <div className="mb-12">
         <button
           type="button"
@@ -150,15 +184,20 @@ export default function MemberNoteList() {
               Member Note Mangement
             </h1>
 
-            <p className="mt-3  text-sm text-neutral-500">
+            <p className="mt-3 text-sm text-neutral-500">
               Manage notes
             </p>
           </div>
 
           <button
             type="button"
-            onClick={() => navigate("/admin/membernotelist/submit")}
-            className="shrink-0 bg-[#397ff0] px-4 py-3 text-sm font-bold transition hover:bg-blue-600"
+            onClick={() =>
+              navigate("/admin/membernotelist/submit")
+            }
+            className="
+              shrink-0 bg-[#397ff0] px-4 py-3
+              text-sm font-bold transition hover:bg-blue-600
+            "
           >
             + Submit
           </button>
@@ -166,8 +205,8 @@ export default function MemberNoteList() {
       </div>
 
       {/* Search */}
+
       <div className="mb-10">
-        
         <div className="relative">
           <Search
             size={18}
@@ -197,6 +236,7 @@ export default function MemberNoteList() {
       </div>
 
       {/* Member Count */}
+
       <div className="mb-5 flex items-center justify-between">
         <h2 className="text-sm font-bold tracking-widest text-white">
           MEMBER LIST
@@ -208,6 +248,7 @@ export default function MemberNoteList() {
       </div>
 
       {/* Member Cards */}
+
       <div className="space-y-5">
         {memberNotesLoading ? (
           <div className="border border-[#292929] py-12 text-center text-neutral-500">
@@ -230,6 +271,7 @@ export default function MemberNoteList() {
               "
             >
               {/* Member Information */}
+
               <div className="flex min-w-0 flex-1 items-center gap-4">
                 <img
                   src={member.imageUrl}
@@ -245,9 +287,9 @@ export default function MemberNoteList() {
                 <div className="min-w-0">
                   <h3
                     className="
-                    break-words text-xl font-black
-                    text-white sm:text-2xl
-                  "
+                      break-words text-xl font-black
+                      text-white sm:text-2xl
+                    "
                   >
                     {member.name || "Untitled"}
                   </h3>
@@ -267,36 +309,35 @@ export default function MemberNoteList() {
               </div>
 
               {/* Action Buttons */}
+
               {isLoggedIn && (
                 <div
                   className="
-                  flex shrink-0 items-center gap-3
-                  sm:justify-end
-                "
+                    flex shrink-0 items-center gap-3
+                    sm:justify-end
+                  "
                 >
                   <button
-  type="button"
-  onClick={(e) => {
-  e.preventDefault();
-  e.stopPropagation();
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
 
-  const target = `/admin/member-notes/edit/${member.id}`;
+                      const target =
+                        `/admin/member-notes/edit/${member.id}`;
 
-  console.log("Current URL:", window.location.href);
-  console.log("Target URL:", target);
-
-  navigate(target);
-}}
-  className="
-    relative z-50 pointer-events-auto
-    border border-[#55D9E8]
-    px-5 py-3 text-sm font-bold
-    text-[#55D9E8]
-    hover:bg-[#55D9E8] hover:text-black
-  "
->
-  Update
-</button>
+                      navigate(target);
+                    }}
+                    className="
+                      relative z-50 pointer-events-auto
+                      border border-[#55D9E8]
+                      px-5 py-3 text-sm font-bold
+                      text-[#55D9E8]
+                      hover:bg-[#55D9E8] hover:text-black
+                    "
+                  >
+                    Update
+                  </button>
 
                   <button
                     type="button"
@@ -320,41 +361,46 @@ export default function MemberNoteList() {
       </div>
 
       {/* Load More */}
-      {!memberNotesLoading && visibleCount < filteredMembers.length && (
-        <div className="mt-10 flex justify-center">
-          <button
-            type="button"
-            onClick={() => setVisibleCount((prev) => prev + ITEMS_PER_PAGE)}
-            className="
-              border border-[#55D9E8]
-              px-10 py-4 text-sm font-black
-              tracking-widest text-[#55D9E8]
-              transition-all hover:bg-[#55D9E8]
-              hover:text-black
-            "
-          >
-            LOAD MORE ↓
-          </button>
-        </div>
-      )}
+
+      {!memberNotesLoading &&
+        visibleCount < filteredMembers.length && (
+          <div className="mt-10 flex justify-center">
+            <button
+              type="button"
+              onClick={() =>
+                setVisibleCount(
+                  (prev) => prev + ITEMS_PER_PAGE
+                )
+              }
+              className="
+                border border-[#55D9E8]
+                px-10 py-4 text-sm font-black
+                tracking-widest text-[#55D9E8]
+                transition-all hover:bg-[#55D9E8]
+                hover:text-black
+              "
+            >
+              LOAD MORE ↓
+            </button>
+          </div>
+        )}
 
       {/* All Members Loaded */}
+
       {!memberNotesLoading &&
         filteredMembers.length > 0 &&
         visibleCount >= filteredMembers.length && (
           <p
             className="
-            mt-10 text-center text-xs
-            tracking-widest text-neutral-600
-          "
+              mt-10 text-center text-xs
+              tracking-widest text-neutral-600
+            "
           >
             — ALL MEMBERS LOADED —
           </p>
         )}
 
-      {/* ================================= */}
       {/* Delete Confirmation Modal */}
-      {/* ================================= */}
 
       {selectedMember && (
         <div
@@ -364,7 +410,10 @@ export default function MemberNoteList() {
             bg-black/80 px-5 backdrop-blur-sm
           "
           onClick={(e) => {
-            if (e.target === e.currentTarget && deletingId === null) {
+            if (
+              e.target === e.currentTarget &&
+              deletingId === null
+            ) {
               setSelectedMember(null);
             }
           }}
@@ -380,18 +429,23 @@ export default function MemberNoteList() {
             "
           >
             {/* Warning Icon */}
+
             <div
               className="
-              mb-6 flex h-14 w-14
-              items-center justify-center
-              border border-red-900
-              bg-red-950/40
-            "
+                mb-6 flex h-14 w-14
+                items-center justify-center
+                border border-red-900
+                bg-red-950/40
+              "
             >
-              <AlertTriangle size={26} className="text-red-400" />
+              <AlertTriangle
+                size={26}
+                className="text-red-400"
+              />
             </div>
 
             {/* Modal Title */}
+
             <h2
               id="delete-modal-title"
               className="
@@ -404,20 +458,21 @@ export default function MemberNoteList() {
 
             <p
               className="
-              mt-3 text-sm leading-relaxed
-              text-neutral-400
-            "
+                mt-3 text-sm leading-relaxed
+                text-neutral-400
+              "
             >
-              Are you sure you want to delete this Member Note? This action
-              cannot be undone.
+              Are you sure you want to delete this Member Note?
+              This action cannot be undone.
             </p>
 
             {/* Member Information */}
+
             <div
               className="
-              mt-5 border border-[#292929]
-              bg-[#080808] p-4
-            "
+                mt-5 border border-[#292929]
+                bg-[#080808] p-4
+              "
             >
               <div className="flex items-center gap-4">
                 <img
@@ -447,13 +502,15 @@ export default function MemberNoteList() {
             </div>
 
             {/* Modal Actions */}
+
             <div
               className="
-              mt-7 flex flex-col-reverse
-              gap-3 sm:flex-row sm:justify-end
-            "
+                mt-7 flex flex-col-reverse
+                gap-3 sm:flex-row sm:justify-end
+              "
             >
               {/* Cancel */}
+
               <button
                 type="button"
                 onClick={() => setSelectedMember(null)}
@@ -471,6 +528,7 @@ export default function MemberNoteList() {
               </button>
 
               {/* Confirm Delete */}
+
               <button
                 type="button"
                 onClick={() => void confirmDelete()}
@@ -486,7 +544,9 @@ export default function MemberNoteList() {
               >
                 <Trash2 size={15} />
 
-                {deletingId !== null ? "Deleting..." : "Delete Member"}
+                {deletingId !== null
+                  ? "Deleting..."
+                  : "Delete Member"}
               </button>
             </div>
           </div>

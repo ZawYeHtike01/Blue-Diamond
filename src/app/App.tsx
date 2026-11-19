@@ -89,6 +89,7 @@ export interface MemberNote {
   type: "部長" | "副部長" | "Member";
   tag: "Guitar" | "Piano" | "Drum" | "Vocalist";
   imageUrl: string;
+  imageFileId?: string;
   note: string;
   createdAt: Timestamp | null;
 }
@@ -345,6 +346,7 @@ function App() {
             type: value.type ?? "Member",
             tag: value.tag ?? "Guitar",
             imageUrl: value.imageUrl ?? "",
+            imageFileId: value.imageFileId ?? "",
             note: value.note ?? "",
             createdAt:
               value.createdAt instanceof Timestamp

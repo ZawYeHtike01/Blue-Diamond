@@ -1,4 +1,3 @@
-
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
@@ -12,21 +11,108 @@ import { httpsCallable } from "firebase/functions";
 import { db, functions } from "../../firebase/firebase";
 import { useApp, type NewsItem } from "../App";
 
+// =================================
+// Types
+// =================================
+
 type ImageKitAuth = {
   token: string;
   expire: number;
   signature: string;
 };
 
+type ImageKitUploadResponse = {
+  url?: string;
+  fileId?: string;
+  message?: string;
+};
+
+// =================================
+// Image Compression
+// =================================
+
+const formatFileSize = (bytes: number): string => {
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+};
+
+const compressImage = async (file: File): Promise<File> => {
+  const MAX_WIDTH = 1600;
+  const MAX_HEIGHT = 1600;
+  const QUALITY = 0.9;
+
+  const bitmap = await createImageBitmap(file);
+
+  const ratio = Math.min(
+    MAX_WIDTH / bitmap.width,
+    MAX_HEIGHT / bitmap.height,
+    1,
+  );
+
+  const width = Math.round(bitmap.width * ratio);
+  const height = Math.round(bitmap.height * ratio);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+
+  const context = canvas.getContext("2d");
+
+  if (!context) {
+    bitmap.close();
+    throw new Error("Image compression failed.");
+  }
+
+  context.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (result) => {
+        if (result) {
+          resolve(result);
+        } else {
+          reject(new Error("Failed to compress image."));
+        }
+      },
+      "image/webp",
+      QUALITY,
+    );
+  });
+
+  if (blob.size >= file.size) {
+    return file;
+  }
+
+  const fileName = `${file.name.replace(/\.[^/.]+$/, "")}.webp`;
+
+  return new File([blob], fileName, {
+    type: "image/webp",
+    lastModified: Date.now(),
+  });
+};
+
+// =================================
+// Component
+// =================================
+
 export default function NewsUpdate() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
 
-  const { news, setNews, setGlobalMsg } = useApp();
+  const {
+    news,
+    setNews,
+    setGlobalMsg,
+  } = useApp();
 
   const [title, setTitle] = useState("");
   const [details, setDetails] = useState("");
   const [author, setAuthor] = useState("");
+
   const [imageUrl, setImageUrl] = useState("");
   const [imageFileId, setImageFileId] = useState("");
   const [imageFile, setImageFile] = useState<File | null>(null);
@@ -35,7 +121,10 @@ export default function NewsUpdate() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  // Load from Global Cache first; use Firestore only if missing.
+  // =================================
+  // Load News
+  // =================================
+
   useEffect(() => {
     let active = true;
 
@@ -53,7 +142,7 @@ export default function NewsUpdate() {
         setDetails(cachedNews.details);
         setAuthor(cachedNews.author);
         setImageUrl(cachedNews.imageUrl);
-        setImageFileId(cachedNews.imageFileId);
+        setImageFileId(cachedNews.imageFileId ?? "");
         setLoading(false);
         return;
       }
@@ -76,7 +165,7 @@ export default function NewsUpdate() {
         setImageUrl(data.imageUrl ?? "");
         setImageFileId(data.imageFileId ?? "");
 
-        // Add the fetched document to the cache too.
+        // Add fetched document to global cache.
         const cachedItem: NewsItem = {
           id: snapshot.id,
           title: data.title ?? "",
@@ -107,7 +196,9 @@ export default function NewsUpdate() {
           setError("News ကို ဖတ်လို့မရပါ။");
         }
       } finally {
-        if (active) setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       }
     }
 
@@ -116,30 +207,45 @@ export default function NewsUpdate() {
     return () => {
       active = false;
     };
-    // Intentionally load once per News ID, avoiding form resets
-    // when the global cache changes.
+    // Intentionally load once per News ID.
   }, [id, setNews]);
 
-  // Upload a new image to ImageKit only when a file is selected.
-  async function uploadImage(file: File) {
+  // =================================
+  // Upload Image to ImageKit
+  // =================================
+
+  async function uploadImage(file: File): Promise<{
+    url: string;
+    fileId: string;
+  }> {
     const getImageKitAuth = httpsCallable<void, ImageKitAuth>(
       functions,
       "getImageKitAuth",
     );
 
     const result = await getImageKitAuth();
-    const { token, expire, signature } = result.data;
+
+    const {
+      token,
+      expire,
+      signature,
+    } = result.data;
 
     const publicKey = import.meta.env.VITE_IMAGEKIT_PUBLIC_KEY;
 
     if (!publicKey) {
-      throw new Error("ImageKit public key မသတ်မှတ်ရသေးပါ။");
+      throw new Error(
+        "ImageKit public key မသတ်မှတ်ရသေးပါ။",
+      );
     }
 
     const formData = new FormData();
 
     formData.append("file", file);
-    formData.append("fileName", `news-${Date.now()}-${file.name}`);
+    formData.append(
+      "fileName",
+      `news-${Date.now()}-${file.name}`,
+    );
     formData.append("publicKey", publicKey);
     formData.append("token", token);
     formData.append("expire", String(expire));
@@ -154,19 +260,28 @@ export default function NewsUpdate() {
       },
     );
 
-    const data = await response.json();
+    const data =
+      (await response.json()) as ImageKitUploadResponse;
 
-    if (!response.ok) {
-      throw new Error(data.message || "Image upload မအောင်မြင်ပါ။");
+    if (!response.ok || !data.url || !data.fileId) {
+      throw new Error(
+        data.message || "Image upload မအောင်မြင်ပါ။",
+      );
     }
 
     return {
-      url: data.url as string,
-      fileId: data.fileId as string,
+      url: data.url,
+      fileId: data.fileId,
     };
   }
 
-  async function handleUpdate(event: FormEvent<HTMLFormElement>) {
+  // =================================
+  // Update News
+  // =================================
+
+  async function handleUpdate(
+    event: FormEvent<HTMLFormElement>,
+  ) {
     event.preventDefault();
 
     if (!id) {
@@ -174,8 +289,28 @@ export default function NewsUpdate() {
       return;
     }
 
-    if (!title.trim() || !details.trim() || !author.trim()) {
+    if (
+      !title.trim() ||
+      !details.trim() ||
+      !author.trim()
+    ) {
       setError("အချက်အလက်အားလုံး ဖြည့်ပေးပါ။");
+      return;
+    }
+
+    if (
+      imageFile &&
+      !imageFile.type.startsWith("image/")
+    ) {
+      setError("မှန်ကန်သော Image File ကို ရွေးပေးပါ။");
+      return;
+    }
+
+    if (
+      imageFile &&
+      imageFile.size > 5 * 1024 * 1024
+    ) {
+      setError("ပုံအရွယ်အစား 5MB ထက်မကျော်ရပါ။");
       return;
     }
 
@@ -188,14 +323,33 @@ export default function NewsUpdate() {
       let nextImageUrl = imageUrl;
       let nextImageFileId = imageFileId;
 
-      // No file selected = keep the existing image.
+      // Keep previous file ID for deletion after Firestore update.
+      const oldImageFileId = imageFileId;
+
+      // No file selected = keep existing image.
       if (imageFile) {
-        const uploaded = await uploadImage(imageFile);
+        const compressedImage = await compressImage(imageFile);
+
+        console.log(
+          "News image original:",
+          formatFileSize(imageFile.size),
+        );
+
+        console.log(
+          "News image compressed:",
+          formatFileSize(compressedImage.size),
+        );
+
+        const uploaded = await uploadImage(compressedImage);
+
         nextImageUrl = uploaded.url;
         nextImageFileId = uploaded.fileId;
       }
 
-      // Firestore update first.
+      // =================================
+      // Update Firestore First
+      // =================================
+
       await updateDoc(newsRef, {
         title: title.trim(),
         details: details.trim(),
@@ -205,7 +359,10 @@ export default function NewsUpdate() {
         updatedAt: serverTimestamp(),
       });
 
-      // Update the global cache only after Firestore succeeds.
+      // =================================
+      // Update Global Cache
+      // =================================
+
       setNews((current) =>
         current.map((item) =>
           item.id === id
@@ -222,9 +379,51 @@ export default function NewsUpdate() {
         ),
       );
 
+      // =================================
+      // Delete Old ImageKit Image
+      // =================================
+
+      let successMessage = "News ကို Update လုပ်ပြီးပါပြီ။";
+
+      if (
+        imageFile &&
+        oldImageFileId &&
+        oldImageFileId !== nextImageFileId
+      ) {
+        try {
+          const deleteOldNewsImage = httpsCallable<
+            {
+              newsId: string;
+              oldFileId: string;
+            },
+            {
+              success: boolean;
+              message: string;
+            }
+          >(
+            functions,
+            "deleteOldNewsImage",
+          );
+
+          await deleteOldNewsImage({
+            newsId: id,
+            oldFileId: oldImageFileId,
+          });
+        } catch (deleteError) {
+          // Firestore already updated. Do not undo the new image.
+          console.error(
+            "Failed to delete old News image:",
+            deleteError,
+          );
+
+          successMessage =
+            "News ကို Update လုပ်ပြီးပါပြီ။ သို့သော် ပုံအဟောင်းကို ImageKit မှ ဖျက်မရသေးပါ။";
+        }
+      }
+
       setGlobalMsg({
         type: "success",
-        message: "News ကို Update လုပ်ပြီးပါပြီ။",
+        message: successMessage,
       });
 
       navigate("/admin/newslist");
@@ -247,6 +446,10 @@ export default function NewsUpdate() {
     }
   }
 
+  // =================================
+  // Loading UI
+  // =================================
+
   if (loading) {
     return (
       <main className="min-h-screen border-x-2 border-t-2 border-[#168bdb] bg-[#050505] px-5 py-8 text-white sm:px-10 md:px-16">
@@ -256,6 +459,10 @@ export default function NewsUpdate() {
       </main>
     );
   }
+
+  // =================================
+  // Main UI
+  // =================================
 
   return (
     <main className="min-h-screen border-x-2 border-t-2 border-[#168bdb] bg-[#050505] px-5 py-8 text-white sm:px-10 md:px-16">
@@ -272,6 +479,7 @@ export default function NewsUpdate() {
           <h1 className="text-xl font-black tracking-[3px] sm:text-2xl">
             UPDATE NEWS
           </h1>
+
           <p className="mt-2 text-sm text-neutral-500">
             Edit your news article
           </p>
@@ -286,7 +494,11 @@ export default function NewsUpdate() {
           </div>
         )}
 
-        <form onSubmit={handleUpdate} className="space-y-7">
+        <form
+          onSubmit={handleUpdate}
+          className="space-y-7"
+        >
+          {/* Title */}
           <div>
             <label
               htmlFor="news-title"
@@ -294,6 +506,7 @@ export default function NewsUpdate() {
             >
               Title
             </label>
+
             <input
               id="news-title"
               value={title}
@@ -305,6 +518,7 @@ export default function NewsUpdate() {
             />
           </div>
 
+          {/* Author */}
           <div>
             <label
               htmlFor="news-author"
@@ -312,6 +526,7 @@ export default function NewsUpdate() {
             >
               Author
             </label>
+
             <input
               id="news-author"
               value={author}
@@ -322,6 +537,7 @@ export default function NewsUpdate() {
             />
           </div>
 
+          {/* Details */}
           <div>
             <label
               htmlFor="news-details"
@@ -329,6 +545,7 @@ export default function NewsUpdate() {
             >
               Details
             </label>
+
             <textarea
               id="news-details"
               value={details}
@@ -340,6 +557,7 @@ export default function NewsUpdate() {
             />
           </div>
 
+          {/* News Image */}
           <div>
             <label className="mb-3 block text-sm font-semibold text-neutral-300">
               News Image
@@ -372,11 +590,22 @@ export default function NewsUpdate() {
               className="block w-full text-sm text-neutral-400 file:mr-4 file:border-0 file:bg-[#397ff0] file:px-4 file:py-2 file:font-semibold file:text-white hover:file:bg-blue-600"
             />
 
+            {imageFile && (
+              <div className="mt-2 text-xs text-[#55D9E8]">
+                <p>Selected: {imageFile.name}</p>
+                <p>
+                  Original size: {formatFileSize(imageFile.size)}
+                </p>
+              </div>
+            )}
+
             <p className="mt-2 text-xs text-neutral-600">
-              ပုံအသစ်မရွေးပါက လက်ရှိပုံကို ဆက်သုံးပါမည်။ Maximum 5MB.
+              ပုံအသစ်မရွေးပါက လက်ရှိပုံကို ဆက်သုံးပါမည်။
+              Maximum 5MB. Images will be optimized before uploading.
             </p>
           </div>
 
+          {/* Buttons */}
           <div className="flex flex-wrap gap-3 border-t border-[#292929] pt-6">
             <button
               type="submit"

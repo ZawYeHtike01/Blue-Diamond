@@ -28,6 +28,87 @@ type ImageKitAuth = {
   signature: string;
 };
 
+interface ImageKitUploadResponse {
+  url?: string;
+  fileId?: string;
+  message?: string;
+}
+
+interface UploadedImage {
+  url: string;
+  fileId: string;
+}
+
+// =================================
+// Image Compression
+// =================================
+
+const formatFileSize = (bytes: number): string => {
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+};
+
+const compressImage = async (file: File): Promise<File> => {
+  const MAX_WIDTH = 1600;
+  const MAX_HEIGHT = 1600;
+  const QUALITY = 0.9;
+
+  const imageBitmap = await createImageBitmap(file);
+
+  const ratio = Math.min(
+    MAX_WIDTH / imageBitmap.width,
+    MAX_HEIGHT / imageBitmap.height,
+    1
+  );
+
+  const width = Math.round(imageBitmap.width * ratio);
+  const height = Math.round(imageBitmap.height * ratio);
+
+  const canvas = document.createElement("canvas");
+
+  canvas.width = width;
+  canvas.height = height;
+
+  const ctx = canvas.getContext("2d");
+
+  if (!ctx) {
+    imageBitmap.close();
+    throw new Error("Image compression failed.");
+  }
+
+  ctx.drawImage(imageBitmap, 0, 0, width, height);
+  imageBitmap.close();
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (result) => {
+        if (result) {
+          resolve(result);
+        } else {
+          reject(new Error("Failed to compress image."));
+        }
+      },
+      "image/webp",
+      QUALITY
+    );
+  });
+
+  // Use original if WebP is not smaller
+  if (blob.size >= file.size) {
+    return file;
+  }
+
+  const fileName = `${file.name.replace(/\.[^/.]+$/, "")}.webp`;
+
+  return new File([blob], fileName, {
+    type: "image/webp",
+    lastModified: Date.now(),
+  });
+};
+
 // =================================
 // Component
 // =================================
@@ -69,7 +150,9 @@ export default function MemberNoteUpdate() {
     null
   );
 
-
+  // =================================
+  // Load Member
+  // =================================
 
   useEffect(() => {
     let active = true;
@@ -83,10 +166,8 @@ export default function MemberNoteUpdate() {
 
       if (initializedId === id) return;
 
-      // Wait for global listener.
       if (memberNotesLoading) return;
 
-      // Check Global Cache.
       const cachedMember = memberNotes.find(
         (item) => item.id === id
       );
@@ -106,7 +187,6 @@ export default function MemberNoteUpdate() {
         return;
       }
 
-      // Firestore fallback.
       try {
         const snapshot = await getDoc(
           doc(db, "memberNotes", id)
@@ -144,21 +224,18 @@ export default function MemberNoteUpdate() {
         setImageFileId(member.imageFileId ?? "");
         setNote(member.note);
 
-        // Save fetched document to global cache.
         setMemberNotes((current) => [
           ...current.filter((item) => item.id !== member.id),
           member,
         ]);
 
         setInitializedId(id);
-
       } catch (err) {
         console.error("Failed to load member:", err);
 
         if (active) {
           setError("Member ကို ဖတ်လို့မရပါ။");
         }
-
       } finally {
         if (active) {
           setLoading(false);
@@ -171,7 +248,6 @@ export default function MemberNoteUpdate() {
     return () => {
       active = false;
     };
-
   }, [
     id,
     memberNotes,
@@ -182,10 +258,9 @@ export default function MemberNoteUpdate() {
 
   // =================================
   // ImageKit Upload
-  // Same Logic as NewsUpdate
   // =================================
 
-  async function uploadImage(file: File) {
+  async function uploadImage(file: File): Promise<UploadedImage> {
     const getImageKitAuth = httpsCallable<void, ImageKitAuth>(
       functions,
       "getImageKitAuth"
@@ -230,17 +305,18 @@ export default function MemberNoteUpdate() {
       }
     );
 
-    const data = await response.json();
+    const data =
+      (await response.json()) as ImageKitUploadResponse;
 
-    if (!response.ok) {
+    if (!response.ok || !data.url || !data.fileId) {
       throw new Error(
         data.message || "Image upload မအောင်မြင်ပါ။"
       );
     }
 
     return {
-      url: data.url as string,
-      fileId: data.fileId as string,
+      url: data.url,
+      fileId: data.fileId,
     };
   }
 
@@ -263,6 +339,16 @@ export default function MemberNoteUpdate() {
       return;
     }
 
+    if (imageFile && !imageFile.type.startsWith("image/")) {
+      setError("မှန်ကန်သော Image File ကို ရွေးပေးပါ။");
+      return;
+    }
+
+    if (imageFile && imageFile.size > 15 * 1024 * 1024) {
+      setError("ပုံအရွယ်အစား 15MB ထက်မကျော်ရပါ။");
+      return;
+    }
+
     setSaving(true);
     setError("");
 
@@ -272,9 +358,24 @@ export default function MemberNoteUpdate() {
       let nextImageUrl = imageUrl;
       let nextImageFileId = imageFileId;
 
-      // Upload new image only if selected.
+      // Keep the previous image ID for deletion later.
+      const oldImageFileId = imageFileId;
+
+      // Upload new image only if selected
       if (imageFile) {
-        const uploaded = await uploadImage(imageFile);
+        const compressedImage = await compressImage(imageFile);
+
+        console.log(
+          "Original:",
+          formatFileSize(imageFile.size)
+        );
+
+        console.log(
+          "Compressed:",
+          formatFileSize(compressedImage.size)
+        );
+
+        const uploaded = await uploadImage(compressedImage);
 
         nextImageUrl = uploaded.url;
         nextImageFileId = uploaded.fileId;
@@ -290,10 +391,10 @@ export default function MemberNoteUpdate() {
         note: note.trim(),
       };
 
-      // Update Firestore first.
+      // Update Firestore first
       await updateDoc(memberRef, updatedData);
 
-      // Update Global Cache after Firestore succeeds.
+      // Update Global Cache after Firestore succeeds
       setMemberNotes((current) =>
         current.map((member) =>
           member.id === id
@@ -305,12 +406,45 @@ export default function MemberNoteUpdate() {
         )
       );
 
-      setGlobalMsg(
-        "Member Note Update Successfully!"
-      );
+      // Delete old ImageKit image only after successful update
+      let updateMessage = "Member Note Update Successfully!";
+
+      if (
+        imageFile &&
+        oldImageFileId &&
+        oldImageFileId !== nextImageFileId
+      ) {
+        try {
+          const deleteOldImage = httpsCallable<
+            { memberId: string; oldFileId: string },
+            { success: boolean; message: string }
+          >(
+            functions,
+            "deleteOldMemberImage"
+          );
+
+          await deleteOldImage({
+            memberId: id,
+            oldFileId: oldImageFileId,
+          });
+
+          console.log(
+            "Old ImageKit image deleted successfully."
+          );
+        } catch (deleteError) {
+          console.error(
+            "Old image deletion failed:",
+            deleteError
+          );
+
+          updateMessage =
+            "Member Note updated, but the old image could not be deleted from ImageKit.";
+        }
+      }
+
+      setGlobalMsg(updateMessage);
 
       navigate("/admin/membernotelist");
-
     } catch (err) {
       console.error("Failed to update member:", err);
 
@@ -321,7 +455,6 @@ export default function MemberNoteUpdate() {
 
       setError(message);
       setGlobalMsg(message);
-
     } finally {
       setSaving(false);
     }
@@ -343,12 +476,10 @@ export default function MemberNoteUpdate() {
 
   // =================================
   // Main UI
-  // Same Theme as NewsUpdate
   // =================================
 
   return (
     <main className="min-h-screen border-x-2 border-t-2 border-[#168bdb] bg-[#050505] px-5 py-8 text-white sm:px-10 md:px-16">
-
       <div className="mx-auto mt-[3rem] max-w-4xl">
 
         {/* Back Button */}
@@ -491,13 +622,13 @@ export default function MemberNoteUpdate() {
             {/* Image File Input */}
             <input
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              accept="image/*"
               onChange={(e) => {
                 const file = e.target.files?.[0] ?? null;
 
-                if (file && file.size > 5 * 1024 * 1024) {
+                if (file && file.size > 15 * 1024 * 1024) {
                   setError(
-                    "ပုံအရွယ်အစား 5MB ထက်မကျော်ရပါ။"
+                    "ပုံအရွယ်အစား 15MB ထက်မကျော်ရပါ။"
                   );
 
                   e.target.value = "";
@@ -512,14 +643,16 @@ export default function MemberNoteUpdate() {
             />
 
             {imageFile && (
-              <p className="mt-2 text-xs text-[#55D9E8]">
-                Selected: {imageFile.name}
-              </p>
+              <div className="mt-2 text-xs text-[#55D9E8]">
+                <p>Selected: {imageFile.name}</p>
+                <p>Original size: {formatFileSize(imageFile.size)}</p>
+              </div>
             )}
 
             <p className="mt-2 text-xs text-neutral-600">
-              ပုံအသစ်မရွေးပါက လက်ရှိပုံကို ဆက်သုံးပါမည်။
-              Maximum 5MB.
+              ပုံအသစ်မရွေးပါက လက်ရှိပုံကို ဆက်သုံးပါမည်.
+              Maximum original image size: 15MB.
+              Images will be optimized before uploading.
             </p>
           </div>
 

@@ -1,10 +1,7 @@
-
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   collection,
-  deleteDoc,
-  doc,
   getDocs,
   limit,
   orderBy,
@@ -14,9 +11,10 @@ import {
   type DocumentData,
   type QueryDocumentSnapshot,
 } from "firebase/firestore";
+import { httpsCallable } from "firebase/functions";
 import { Trash2, AlertTriangle } from "lucide-react";
 import { useApp, type NewsItem } from "../App";
-import { db } from "../../firebase/firebase";
+import { db, functions } from "../../firebase/firebase";
 
 const PAGE_SIZE = 10;
 
@@ -44,7 +42,10 @@ export default function NewsList() {
   // Delete Confirmation Modal
   const [selectedNews, setSelectedNews] = useState<NewsItem | null>(null);
 
-  // Load the first 10 documents, then fetch 10 more per click.
+  // =================================
+  // Load News
+  // =================================
+
   const loadMore = useCallback(async () => {
     if (loading || (!hasMoreNews && newsLoaded)) return;
 
@@ -58,7 +59,11 @@ export default function NewsList() {
         limit(PAGE_SIZE),
       ];
 
-      const newsQuery = query(collection(db, "news"), ...constraints);
+      const newsQuery = query(
+        collection(db, "news"),
+        ...constraints,
+      );
+
       const snapshot = await getDocs(newsQuery);
 
       const newItems: NewsItem[] = snapshot.docs.map((newsDoc) => {
@@ -84,11 +89,15 @@ export default function NewsList() {
       });
 
       setNews((current) => {
-        const existingIds = new Set(current.map((item) => item.id));
+        const existingIds = new Set(
+          current.map((item) => item.id),
+        );
 
         return [
           ...current,
-          ...newItems.filter((item) => !existingIds.has(item.id)),
+          ...newItems.filter(
+            (item) => !existingIds.has(item.id),
+          ),
         ];
       });
 
@@ -126,20 +135,24 @@ export default function NewsList() {
     setGlobalMsg,
   ]);
 
-  // Fetch the first page only when the global cache is empty.
+  // Fetch first page only when global cache is empty.
   useEffect(() => {
     if (!newsLoaded) {
       void loadMore();
     }
   }, [newsLoaded, loadMore]);
 
+  // =================================
   // Open Delete Confirmation Modal
+  // =================================
+
   const handleDelete = (item: NewsItem) => {
     if (!user) {
       setGlobalMsg({
         type: "error",
         message: "Please log in to delete News.",
       });
+
       return;
     }
 
@@ -148,20 +161,42 @@ export default function NewsList() {
     setSelectedNews(item);
   };
 
+  // =================================
   // Confirm Delete
+  // =================================
+
   const confirmDelete = async () => {
-    if (!selectedNews || !user || deletingId !== null) return;
+    if (!selectedNews || !user || deletingId !== null) {
+      return;
+    }
 
     const item = selectedNews;
 
     setDeletingId(item.id);
 
     try {
-      await deleteDoc(doc(db, "news", item.id));
+      const deleteNewsWithImage = httpsCallable<
+        { newsId: string },
+        {
+          success: boolean;
+          message: string;
+        }
+      >(
+        functions,
+        "deleteNewsWithImage",
+      );
 
-      // Remove deleted News from global cache
+      // Cloud Function deletes ImageKit image first,
+      // then deletes the Firestore document.
+      await deleteNewsWithImage({
+        newsId: item.id,
+      });
+
+      // Remove deleted News from global cache.
       setNews((current) =>
-        current.filter((newsItem) => newsItem.id !== item.id)
+        current.filter(
+          (newsItem) => newsItem.id !== item.id,
+        ),
       );
 
       setSelectedNews(null);
@@ -182,7 +217,10 @@ export default function NewsList() {
     }
   };
 
+  // =================================
   // Close Modal with Escape Key
+  // =================================
+
   useEffect(() => {
     if (!selectedNews || deletingId !== null) return;
 
@@ -199,7 +237,10 @@ export default function NewsList() {
     };
   }, [selectedNews, deletingId]);
 
+  // =================================
   // Format Date
+  // =================================
+
   const formatDate = (date: Date | null) => {
     if (!date) return "—";
 
@@ -212,12 +253,19 @@ export default function NewsList() {
     });
   };
 
-  // Search by title or author
+  // =================================
+  // Search
+  // =================================
+
   const filteredNews = news.filter((item) =>
     `${item.title} ${item.author}`
       .toLowerCase()
-      .includes(search.toLowerCase().trim())
+      .includes(search.toLowerCase().trim()),
   );
+
+  // =================================
+  // UI
+  // =================================
 
   return (
     <main className="min-h-screen border-x-2 border-t-2 border-[#168bdb] bg-[#050505] px-5 py-8 text-white sm:px-10 md:px-16">
@@ -225,8 +273,8 @@ export default function NewsList() {
       {/* Back Button */}
       <button
         type="button"
-        onClick={() => navigate(`/admin/#${news}`)}
-        className="mb-8  text-xl font-bold transition-opacity hover:opacity-70"
+        onClick={() => navigate("/admin")}
+        className="mb-8 text-xl font-bold transition-opacity hover:opacity-70"
         style={{ position: "fixed", cursor: "pointer" }}
       >
         ← 戻す
@@ -292,7 +340,9 @@ export default function NewsList() {
           ) : filteredNews.length === 0 ? (
             <div className="py-16 text-center">
               <p className="text-neutral-400">
-                {search ? "No matching News found." : "No News yet."}
+                {search
+                  ? "No matching News found."
+                  : "No News yet."}
               </p>
             </div>
           ) : (

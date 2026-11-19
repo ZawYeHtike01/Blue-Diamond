@@ -5,6 +5,7 @@ import { httpsCallable } from "firebase/functions";
 import { db, functions } from "../../firebase/firebase";
 import { useApp } from "../App";
 import { useNavigate } from "react-router-dom";
+
 interface ImageKitAuth {
   token: string;
   expire: number;
@@ -13,7 +14,13 @@ interface ImageKitAuth {
 
 interface ImageKitUploadResponse {
   url?: string;
+  fileId?: string;
   message?: string;
+}
+
+interface UploadedImage {
+  url: string;
+  fileId: string;
 }
 
 const initialForm = {
@@ -27,9 +34,77 @@ const initialForm = {
 const MEMBER_TYPES = ["部長", "副部長", "Member"];
 const MEMBER_TAGS = ["Guitarist", "Piano", "Drum", "Vocalist"];
 
+// Format file size
+const formatFileSize = (bytes: number): string => {
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+};
+
+// Compress image before uploading
+const compressImage = async (file: File): Promise<File> => {
+  const MAX_WIDTH = 1600;
+  const MAX_HEIGHT = 1600;
+  const QUALITY = 0.9;
+
+  const imageBitmap = await createImageBitmap(file);
+
+  const ratio = Math.min(
+    MAX_WIDTH / imageBitmap.width,
+    MAX_HEIGHT / imageBitmap.height,
+    1
+  );
+
+  const width = Math.round(imageBitmap.width * ratio);
+  const height = Math.round(imageBitmap.height * ratio);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+
+  const ctx = canvas.getContext("2d");
+
+  if (!ctx) {
+    imageBitmap.close();
+    throw new Error("Image compression failed.");
+  }
+
+  ctx.drawImage(imageBitmap, 0, 0, width, height);
+  imageBitmap.close();
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (result) => {
+        if (result) {
+          resolve(result);
+        } else {
+          reject(new Error("Failed to compress image."));
+        }
+      },
+      "image/webp",
+      QUALITY
+    );
+  });
+
+  // Use original image if WebP is not smaller
+  if (blob.size >= file.size) {
+    return file;
+  }
+
+  const fileName = `${file.name.replace(/\.[^/.]+$/, "")}.webp`;
+
+  return new File([blob], fileName, {
+    type: "image/webp",
+    lastModified: Date.now(),
+  });
+};
+
 export default function MemberNoteAdd() {
   const { setGlobalMsg } = useApp();
-const navigate = useNavigate();
+  const navigate = useNavigate();
+
   const [form, setForm] = useState(initialForm);
   const [image, setImage] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
@@ -37,7 +112,7 @@ const navigate = useNavigate();
   const publicKey = import.meta.env.VITE_IMAGEKIT_PUBLIC_KEY;
 
   // ImageKit Upload
-  const uploadImage = async (file: File): Promise<string> => {
+  const uploadImage = async (file: File): Promise<UploadedImage> => {
     if (!publicKey) {
       throw new Error("ImageKit Public Key is missing.");
     }
@@ -70,11 +145,14 @@ const navigate = useNavigate();
     const result =
       (await response.json()) as ImageKitUploadResponse;
 
-    if (!response.ok || !result.url) {
+    if (!response.ok || !result.url || !result.fileId) {
       throw new Error(result.message || "Image upload failed.");
     }
 
-    return result.url;
+    return {
+      url: result.url,
+      fileId: result.fileId,
+    };
   };
 
   // Submit Form
@@ -84,34 +162,32 @@ const navigate = useNavigate();
     if (loading) return;
 
     if (!image) {
-      setGlobalMsg({
-        type: "error",
-        message: "Please select a member image.",
-      });
+      setGlobalMsg("Please select a member image.");
       return;
     }
 
     if (!image.type.startsWith("image/")) {
-      setGlobalMsg({
-        type: "error",
-        message: "Please select a valid image.",
-      });
+      setGlobalMsg("Please select a valid image.");
       return;
     }
 
-    if (image.size > 5 * 1024 * 1024) {
-      setGlobalMsg({
-        type: "error",
-        message: "Image size must be 5MB or less.",
-      });
+    // Maximum original image size: 15MB
+    if (image.size > 15 * 1024 * 1024) {
+      setGlobalMsg("Image size must be 15MB or less.");
       return;
     }
 
     setLoading(true);
 
     try {
-      // Upload image
-      const imageUrl = await uploadImage(image);
+      // Compress image
+      const compressedImage = await compressImage(image);
+
+      console.log("Original:", formatFileSize(image.size));
+      console.log("Compressed:", formatFileSize(compressedImage.size));
+
+      // Upload compressed image to ImageKit
+      const uploadedImage = await uploadImage(compressedImage);
 
       // Save to Firestore
       await addDoc(collection(db, "memberNotes"), {
@@ -119,7 +195,8 @@ const navigate = useNavigate();
         since: form.since,
         type: form.type,
         tag: form.tag,
-        imageUrl,
+        imageUrl: uploadedImage.url,
+        imageFileId: uploadedImage.fileId,
         note: form.note.trim(),
         createdAt: serverTimestamp(),
       });
@@ -132,30 +209,29 @@ const navigate = useNavigate();
         "member-image"
       ) as HTMLInputElement | null;
 
-      if (fileInput) fileInput.value = "";
+      if (fileInput) {
+        fileInput.value = "";
+      }
 
-      setGlobalMsg({
-        type: "success",
-        message: "Member Note saved successfully!",
-      });
+      setGlobalMsg("Member Note saved successfully!");
+
+      // Navigate only after successful save
+      navigate("/admin/membernotelist");
     } catch (error) {
       console.error(error);
 
-      setGlobalMsg({
-        type: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Failed to save Member Note.",
-      });
+      setGlobalMsg(
+        error instanceof Error
+          ? error.message
+          : "Failed to save Member Note."
+      );
     } finally {
       setLoading(false);
-      navigate("/admin/membernotelist");
     }
   };
 
   const inputClass = `
-    w-full border-0 border-b border-border 
+    w-full border-0 border-b border-border
     bg-transparent py-3 text-sm text-foreground
     outline-none transition-colors
     focus:border-primary
@@ -164,14 +240,15 @@ const navigate = useNavigate();
 
   return (
     <section className="mx-auto w-full max-w-2xl px-6 py-12 md:px-10">
-        <button
+      <button
         type="button"
-        onClick={() => navigate(`/admin/membernotelist`)}
+        onClick={() => navigate("/admin/membernotelist")}
         className="mb-8 text-white text-xl font-bold transition-opacity hover:opacity-70"
         style={{ position: "fixed", cursor: "pointer" }}
       >
         ← 戻す
       </button>
+
       {/* Header */}
       <div className="mb-10 mt-[3rem]">
         <h2
@@ -313,13 +390,15 @@ const navigate = useNavigate();
           />
 
           {image && (
-            <p className="mt-2 text-xs text-primary">
-              Selected: {image.name}
-            </p>
+            <div className="mt-2 text-xs text-primary">
+              <p>Selected: {image.name}</p>
+              <p>Original size: {formatFileSize(image.size)}</p>
+            </div>
           )}
 
           <p className="mt-2 text-[10px] text-muted-foreground">
-            Maximum image size: 5MB
+            Maximum original image size: 15MB. Images will be
+            optimized before uploading.
           </p>
         </div>
 

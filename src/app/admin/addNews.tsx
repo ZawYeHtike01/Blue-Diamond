@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
@@ -24,9 +23,87 @@ type ImageKitUploadResponse = {
   message?: string;
 };
 
+// =================================
+// Image Compression
+// =================================
+
+const formatFileSize = (bytes: number): string => {
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+};
+
+const compressImage = async (file: File): Promise<File> => {
+  const MAX_WIDTH = 1600;
+  const MAX_HEIGHT = 1600;
+  const QUALITY = 0.9;
+
+  const bitmap = await createImageBitmap(file);
+
+  const ratio = Math.min(
+    MAX_WIDTH / bitmap.width,
+    MAX_HEIGHT / bitmap.height,
+    1,
+  );
+
+  const width = Math.round(bitmap.width * ratio);
+  const height = Math.round(bitmap.height * ratio);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+
+  const context = canvas.getContext("2d");
+
+  if (!context) {
+    bitmap.close();
+    throw new Error("Image compression failed.");
+  }
+
+  context.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (result) => {
+        if (result) {
+          resolve(result);
+        } else {
+          reject(new Error("Failed to compress image."));
+        }
+      },
+      "image/webp",
+      QUALITY,
+    );
+  });
+
+  // Keep original if compressed image is not smaller.
+  if (blob.size >= file.size) {
+    return file;
+  }
+
+  const fileName = `${file.name.replace(/\.[^/.]+$/, "")}.webp`;
+
+  return new File([blob], fileName, {
+    type: "image/webp",
+    lastModified: Date.now(),
+  });
+};
+
+// =================================
+// Component
+// =================================
+
 export default function AddNews() {
   const navigate = useNavigate();
-  const { globalMsg, setGlobalMsg, resetNewsCache } = useApp();
+
+  const {
+    globalMsg,
+    setGlobalMsg,
+    resetNewsCache,
+  } = useApp();
 
   const [form, setForm] = useState({
     title: "",
@@ -39,7 +116,10 @@ export default function AddNews() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  // Generate and clean up image preview.
+  // =================================
+  // Image Preview
+  // =================================
+
   useEffect(() => {
     if (!image) {
       setPreview("");
@@ -51,6 +131,10 @@ export default function AddNews() {
 
     return () => URL.revokeObjectURL(url);
   }, [image]);
+
+  // =================================
+  // Form Change
+  // =================================
 
   const handleChange = (
     e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
@@ -66,7 +150,13 @@ export default function AddNews() {
     setError("");
   };
 
-  const handleImageChange = (e: ChangeEvent<HTMLInputElement>) => {
+  // =================================
+  // Image Change
+  // =================================
+
+  const handleImageChange = (
+    e: ChangeEvent<HTMLInputElement>,
+  ) => {
     const file = e.target.files?.[0];
 
     setError("");
@@ -74,7 +164,9 @@ export default function AddNews() {
 
     if (!file) return;
 
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    if (
+      !["image/jpeg", "image/png", "image/webp"].includes(file.type)
+    ) {
       setError("JPG、PNG、WebP 形式の画像を選択してください。");
       e.target.value = "";
       setImage(null);
@@ -91,7 +183,13 @@ export default function AddNews() {
     setImage(file);
   };
 
-  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
+  // =================================
+  // Submit News
+  // =================================
+
+  const handleSubmit = async (
+    e: FormEvent<HTMLFormElement>,
+  ) => {
     e.preventDefault();
 
     if (loading) return;
@@ -115,7 +213,6 @@ export default function AddNews() {
       return;
     }
 
-    // Only require the ImageKit public key when an image is selected.
     const publicKey = import.meta.env.VITE_IMAGEKIT_PUBLIC_KEY;
 
     if (image && !publicKey) {
@@ -126,20 +223,39 @@ export default function AddNews() {
     setLoading(true);
 
     try {
-      // Image is optional. Default to empty values.
       let imageUrl = "";
       let imageFileId = "";
       let imageName = "";
 
-      // Upload only when an image was selected.
+      // =================================
+      // Compress and Upload Image
+      // =================================
+
       if (image) {
+        const compressedImage = await compressImage(image);
+
+        console.log(
+          "News image original:",
+          formatFileSize(image.size),
+        );
+
+        console.log(
+          "News image compressed:",
+          formatFileSize(compressedImage.size),
+        );
+
         const getImageKitAuth = httpsCallable<
           Record<string, never>,
           ImageKitAuth
         >(functions, "getImageKitAuth");
 
         const authResult = await getImageKitAuth({});
-        const { token, expire, signature } = authResult.data;
+
+        const {
+          token,
+          expire,
+          signature,
+        } = authResult.data;
 
         if (!token || !signature || !expire) {
           throw new Error(
@@ -149,12 +265,16 @@ export default function AddNews() {
 
         const uploadData = new FormData();
 
-        uploadData.append("file", image);
-        uploadData.append("fileName", `${Date.now()}-${image.name}`);
+        uploadData.append("file", compressedImage);
+        uploadData.append(
+          "fileName",
+          `${Date.now()}-${compressedImage.name}`,
+        );
         uploadData.append("publicKey", publicKey);
         uploadData.append("token", token);
         uploadData.append("expire", String(expire));
         uploadData.append("signature", signature);
+        uploadData.append("useUniqueFileName", "true");
 
         const uploadResponse = await fetch(
           "https://upload.imagekit.io/api/v1/files/upload",
@@ -170,7 +290,8 @@ export default function AddNews() {
         if (!uploadResponse.ok) {
           throw new Error(
             `ImageKit upload failed (${uploadResponse.status}): ${
-              uploadedImage.message || "Please check ImageKit settings."
+              uploadedImage.message ||
+              "Please check ImageKit settings."
             }`,
           );
         }
@@ -183,10 +304,13 @@ export default function AddNews() {
 
         imageUrl = uploadedImage.url;
         imageFileId = uploadedImage.fileId;
-        imageName = uploadedImage.name || image.name;
+        imageName = uploadedImage.name || compressedImage.name;
       }
 
-      // Save news whether or not an image was selected.
+      // =================================
+      // Save News to Firestore
+      // =================================
+
       const newsData = {
         title: form.title.trim(),
         details: form.details.trim(),
@@ -203,7 +327,7 @@ export default function AddNews() {
       // Reset global pagination cache.
       resetNewsCache();
 
-      // Reset form after successful submission.
+      // Reset form.
       setForm({
         title: "",
         details: "",
@@ -221,6 +345,7 @@ export default function AddNews() {
       }
 
       setGlobalMsg("News saved successfully!");
+
       navigate("/admin/newslist");
     } catch (err: unknown) {
       console.error("News submission failed:", err);
@@ -238,7 +363,9 @@ export default function AddNews() {
       setError(
         `送信に失敗しました${
           firebaseError.code ? ` [${firebaseError.code}]` : ""
-        }: ${firebaseError.message || "もう一度お試しください。"}`,
+        }: ${
+          firebaseError.message || "もう一度お試しください。"
+        }`,
       );
 
       setGlobalMsg(null);
@@ -247,11 +374,19 @@ export default function AddNews() {
     }
   };
 
+  // =================================
+  // Styles
+  // =================================
+
   const inputClass =
     "block w-full rounded-none border-0 border-b border-[#202020] bg-transparent px-0 pb-[14px] text-sm text-white outline-none transition-colors focus:border-[#3980f5] placeholder:text-[#454545]";
 
   const labelClass =
     "mb-[22px] block text-[10px] font-extrabold tracking-[1px] text-[#858585]";
+
+  // =================================
+  // UI
+  // =================================
 
   return (
     <main className="min-h-screen border-x-2 border-t-2 border-[#168bdb] bg-[#050505] px-[22px] py-[30px] text-white sm:px-[5%]">
@@ -309,9 +444,13 @@ export default function AddNews() {
               ) : (
                 <>
                   <span className="text-3xl text-[#397ff0]">↑</span>
-                  <span className="text-sm font-bold">SELECT IMAGE</span>
+
+                  <span className="text-sm font-bold">
+                    SELECT IMAGE
+                  </span>
+
                   <span className="text-[11px] text-[#656565]">
-                    Optional · JPG / PNG / WEBP · MAX 5 MB
+                    Optional · JPG / PNG / WEBP · MAX 5 MB · Auto optimized
                   </span>
                 </>
               )}
@@ -393,13 +532,19 @@ export default function AddNews() {
           </div>
 
           {error && (
-            <p className="mb-5 text-xs leading-6 text-red-400" role="alert">
+            <p
+              className="mb-5 text-xs leading-6 text-red-400"
+              role="alert"
+            >
               {error}
             </p>
           )}
 
           {globalMsg && (
-            <p className="mb-5 text-xs leading-6 text-[#6ba0ff]" role="status">
+            <p
+              className="mb-5 text-xs leading-6 text-[#6ba0ff]"
+              role="status"
+            >
               {globalMsg}
             </p>
           )}
