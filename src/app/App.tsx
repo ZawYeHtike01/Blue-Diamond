@@ -1,9 +1,9 @@
-
 import {
   useState,
   createContext,
   useContext,
   useEffect,
+  useCallback,
 } from "react";
 
 import type {
@@ -56,6 +56,8 @@ import MemberNoteAdd from "./admin/MemberNoteAdd";
 import MemberNoteList from "./admin/MemberNoteList";
 import MemberNoteUpdate from "./admin/MemberNoteUpdate";
 
+import GlobalLoader from "./components/main_components/GlobalLoader";
+
 import { auth, db } from "../firebase/firebase";
 
 // =================================
@@ -95,10 +97,10 @@ export interface MemberNote {
 }
 
 // =================================
-// App Context Type
+// Global Loading Types
 // =================================
 
-interface AppContextType {
+type AppContextType = {
   // Event Date
   eventDate: Date;
   setEventDate: Dispatch<SetStateAction<Date>>;
@@ -110,6 +112,12 @@ interface AppContextType {
   // Authentication
   user: User | null;
   setUser: Dispatch<SetStateAction<User | null>>;
+
+  // Global Loading
+  isLoading: boolean;
+  loadingText: string;
+  showLoading: (message?: string) => void;
+  hideLoading: () => void;
 
   // Weekly Events
   weeklyEvents: LunchEvent[];
@@ -138,7 +146,7 @@ interface AppContextType {
 
   memberNotesLoading: boolean;
   setMemberNotesLoading: Dispatch<SetStateAction<boolean>>;
-}
+};
 
 // =================================
 // Context
@@ -286,7 +294,7 @@ export function useApp(): AppContextType {
 
   if (!context) {
     throw new Error(
-      "useApp must be used inside AppContext.Provider"
+      "useApp must be used inside AppContext.Provider",
     );
   }
 
@@ -298,23 +306,61 @@ export function useApp(): AppContextType {
 // =================================
 
 function App() {
+  // =================================
   // Event Date
+  // =================================
+
   const [eventDate, setEventDate] = useState(new Date());
 
+  // =================================
   // Global Message
+  // =================================
+
   const [globalMsg, setGlobalMsg] = useState<string | null>(null);
 
+  // =================================
   // Authentication
-  const [user, setUser] = useState<User | null>(null);
+  // =================================
 
+  const [user, setUser] = useState<User | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+
+  // =================================
+  // Global Action Loading
+  // =================================
+
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadingText, setLoadingText] = useState("PLEASE WAIT...");
+
+  const showLoading = useCallback(
+    (message = "PLEASE WAIT...") => {
+      setLoadingText(message);
+      setIsLoading(true);
+    },
+    [],
+  );
+
+  const hideLoading = useCallback(() => {
+    setIsLoading(false);
+  }, []);
+
+  // =================================
   // Weekly Events
+  // =================================
+
   const [weeklyEvents, setWeeklyEvents] = useState<LunchEvent[]>([]);
 
+  // =================================
   // Member Notes Global State
+  // =================================
+
   const [memberNotes, setMemberNotes] = useState<MemberNote[]>([]);
   const [memberNotesLoading, setMemberNotesLoading] = useState(true);
 
+  // =================================
   // News Cache and Pagination State
+  // =================================
+
   const [news, setNews] = useState<NewsItem[]>([]);
 
   const [lastNewsDoc, setLastNewsDoc] =
@@ -330,7 +376,7 @@ function App() {
   useEffect(() => {
     const membersQuery = query(
       collection(db, "memberNotes"),
-      orderBy("createdAt", "desc")
+      orderBy("createdAt", "desc"),
     );
 
     const unsubscribe = onSnapshot(
@@ -361,7 +407,7 @@ function App() {
       (error) => {
         console.error("Member Notes Error:", error);
         setMemberNotesLoading(false);
-      }
+      },
     );
 
     return () => unsubscribe();
@@ -371,24 +417,38 @@ function App() {
   // Reset News Cache
   // =================================
 
-  function resetNewsCache() {
+  const resetNewsCache = useCallback(() => {
     setNews([]);
     setLastNewsDoc(null);
     setHasMoreNews(true);
     setNewsLoaded(false);
-  }
+  }, []);
 
   // =================================
   // Firebase Authentication Listener
   // =================================
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
-    });
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      (currentUser) => {
+        setUser(currentUser);
+        setAuthChecked(true);
+      },
+      (error) => {
+        console.error("Authentication Error:", error);
+        setAuthChecked(true);
+      },
+    );
 
     return unsubscribe;
   }, []);
+
+  // =================================
+  // Initial Loading Condition
+  // =================================
+
+  const initialLoading = !authChecked || memberNotesLoading;
 
   // =================================
   // Context Provider
@@ -397,15 +457,25 @@ function App() {
   return (
     <AppContext.Provider
       value={{
+        // Event Date
         eventDate,
         setEventDate,
 
+        // Global Message
         globalMsg,
         setGlobalMsg,
 
+        // Authentication
         user,
         setUser,
 
+        // Global Loading
+        isLoading,
+        loadingText,
+        showLoading,
+        hideLoading,
+
+        // Weekly Events
         weeklyEvents,
         setWeeklyEvents,
 
@@ -427,8 +497,19 @@ function App() {
         setMemberNotesLoading,
       }}
     >
-      <RouterProvider router={router} />
       <CssBaseline />
+
+      <RouterProvider router={router} />
+
+      {/* Initial Website Loader */}
+      {initialLoading && (
+        <GlobalLoader initial />
+      )}
+
+      {/* Global CRUD / Upload Loader */}
+      {!initialLoading && isLoading && (
+        <GlobalLoader message={loadingText} />
+      )}
     </AppContext.Provider>
   );
 }

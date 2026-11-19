@@ -98,6 +98,10 @@ const compressImage = async (file: File): Promise<File> => {
 
 export default function AddNews() {
   const navigate = useNavigate();
+  const {
+  showLoading,
+  hideLoading,
+} = useApp();
 
   const {
     globalMsg,
@@ -219,7 +223,7 @@ export default function AddNews() {
       setError("VITE_IMAGEKIT_PUBLIC_KEY が設定されていません。");
       return;
     }
-
+    showLoading("LOADING");
     setLoading(true);
 
     try {
@@ -371,6 +375,7 @@ export default function AddNews() {
       setGlobalMsg(null);
     } finally {
       setLoading(false);
+      hideLoading();
     }
   };
 

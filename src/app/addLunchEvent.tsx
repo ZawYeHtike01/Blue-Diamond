@@ -12,7 +12,10 @@ import { useApp } from "./App";
 export default function AddLunchEvent() {
   const navigate = useNavigate();
   const {globalMsg, setGlobalMsg}=useApp();
-
+  const {
+  showLoading,
+  hideLoading,
+} = useApp();
   const [form, setForm] = useState({
     date: "",
     songName: "",
@@ -41,6 +44,7 @@ export default function AddLunchEvent() {
     setError(false);
 
     try {
+      showLoading("LOADING")
       await addDoc(collection(db, "lunchEvents"), {
         date: form.date,
         songName: form.songName.trim(),
@@ -68,6 +72,7 @@ export default function AddLunchEvent() {
     } finally {
       setLoading(false);
       navigate("/admin/luncheventlist");
+      hideLoading();
     }
   };
 
@@ -81,7 +86,7 @@ export default function AddLunchEvent() {
     <main className="min-h-screen border-x-2 border-t-2 border-[#168bdb] bg-[#050505] px-[22px] py-[30px] text-white sm:px-[5%]">
       <button
         type="button"
-        onClick={() => navigate(-1)}
+        onClick={() => navigate("/admin/luncheventlist")}
         className="text-xl font-bold transition-opacity hover:opacity-70"
         style={{position:"fixed",cursor:"pointer"}}
       >

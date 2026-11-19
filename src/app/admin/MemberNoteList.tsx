@@ -40,7 +40,10 @@ const ITEMS_PER_PAGE = 3;
 
 export default function MemberNoteList() {
   const navigate = useNavigate();
-
+  const {
+  showLoading,
+  hideLoading,
+} = useApp();
   const {
     setGlobalMsg,
     memberNotes,
@@ -119,7 +122,7 @@ export default function MemberNoteList() {
     }
 
     const memberId = selectedMember.id;
-
+    showLoading("LOADING");
     setDeletingId(memberId);
 
     try {
@@ -151,6 +154,7 @@ export default function MemberNoteList() {
       );
     } finally {
       setDeletingId(null);
+      hideLoading();
     }
   };
 

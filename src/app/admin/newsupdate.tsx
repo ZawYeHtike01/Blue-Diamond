@@ -102,7 +102,10 @@ const compressImage = async (file: File): Promise<File> => {
 export default function NewsUpdate() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-
+  const {
+  showLoading,
+  hideLoading,
+} = useApp();
   const {
     news,
     setNews,
@@ -316,7 +319,7 @@ export default function NewsUpdate() {
 
     setSaving(true);
     setError("");
-
+    showLoading("LOADING");
     try {
       const newsRef = doc(db, "news", id);
 
@@ -443,6 +446,7 @@ export default function NewsUpdate() {
       });
     } finally {
       setSaving(false);
+      hideLoading();
     }
   }
 

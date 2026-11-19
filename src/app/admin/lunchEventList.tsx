@@ -27,6 +27,10 @@ interface LunchEvent {
 export default function LunchEventList() {
   const navigate = useNavigate();
   const { setGlobalMsg } = useApp();
+  const {
+  showLoading,
+  hideLoading,
+} = useApp();
 
   const [events, setEvents] = useState<LunchEvent[]>([]);
   const [search, setSearch] = useState("");
@@ -106,6 +110,7 @@ export default function LunchEventList() {
     setDeletingId(eventId);
 
     try {
+      showLoading("LOADING")
       await deleteDoc(doc(db, "lunchEvents", eventId));
 
       setSelectedEvent(null);
@@ -122,6 +127,7 @@ export default function LunchEventList() {
         message: "Failed to delete Lunch Event.",
       });
     } finally {
+      hideLoading();
       setDeletingId(null);
     }
   };
@@ -156,7 +162,7 @@ export default function LunchEventList() {
       {/* Back Button */}
       <button
         type="button"
-        onClick={() => navigate(-1)}
+        onClick={() => navigate("/admin")}
         className="mb-8 text-xl font-bold transition-opacity hover:opacity-70"
         style={{ position: "fixed", cursor: "pointer" }}
       >

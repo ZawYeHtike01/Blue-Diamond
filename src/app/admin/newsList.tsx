@@ -20,7 +20,10 @@ const PAGE_SIZE = 10;
 
 export default function NewsList() {
   const navigate = useNavigate();
-
+  const {
+  showLoading,
+  hideLoading,
+} = useApp();
   const {
     news,
     setNews,
@@ -173,7 +176,7 @@ export default function NewsList() {
     const item = selectedNews;
 
     setDeletingId(item.id);
-
+    showLoading("LOADING");
     try {
       const deleteNewsWithImage = httpsCallable<
         { newsId: string },
@@ -214,6 +217,7 @@ export default function NewsList() {
       });
     } finally {
       setDeletingId(null);
+      hideLoading();
     }
   };
 

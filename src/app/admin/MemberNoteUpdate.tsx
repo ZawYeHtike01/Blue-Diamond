@@ -116,7 +116,10 @@ const compressImage = async (file: File): Promise<File> => {
 export default function MemberNoteUpdate() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-
+  const {
+  showLoading,
+  hideLoading,
+} = useApp();
   const {
     memberNotes,
     setMemberNotes,
@@ -351,6 +354,7 @@ export default function MemberNoteUpdate() {
 
     setSaving(true);
     setError("");
+    showLoading("LOADING");
 
     try {
       const memberRef = doc(db, "memberNotes", id);
@@ -457,6 +461,7 @@ export default function MemberNoteUpdate() {
       setGlobalMsg(message);
     } finally {
       setSaving(false);
+      hideLoading();
     }
   }
 

@@ -9,10 +9,13 @@ import {
   serverTimestamp,
 } from "firebase/firestore";
 import { db } from "../../firebase/firebase";
-
+import { useApp } from "../App";
 export default function SongRequest() {
   const navigate = useNavigate();
-
+  const {
+  showLoading,
+  hideLoading,
+} = useApp();
   const [form, setForm] = useState({
     name: "",
     songName: "",
@@ -63,7 +66,7 @@ export default function SongRequest() {
       setError("Email service is not configured.");
       return;
     }
-
+    showLoading("LOADING")
     setLoading(true);
 
     try {
@@ -119,6 +122,7 @@ export default function SongRequest() {
       );
     } finally {
       setLoading(false);
+      hideLoading();
     }
   };
 

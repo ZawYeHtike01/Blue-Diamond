@@ -104,7 +104,10 @@ const compressImage = async (file: File): Promise<File> => {
 export default function MemberNoteAdd() {
   const { setGlobalMsg } = useApp();
   const navigate = useNavigate();
-
+  const {
+  showLoading,
+  hideLoading,
+} = useApp();
   const [form, setForm] = useState(initialForm);
   const [image, setImage] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
@@ -178,7 +181,7 @@ export default function MemberNoteAdd() {
     }
 
     setLoading(true);
-
+    showLoading("LOADING");
     try {
       // Compress image
       const compressedImage = await compressImage(image);
@@ -227,6 +230,7 @@ export default function MemberNoteAdd() {
       );
     } finally {
       setLoading(false);
+      hideLoading();
     }
   };
 
