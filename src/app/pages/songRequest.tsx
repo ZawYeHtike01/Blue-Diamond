@@ -1,21 +1,21 @@
-
 import { useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import emailjs from "@emailjs/browser";
+
 import {
   addDoc,
   collection,
   serverTimestamp,
 } from "firebase/firestore";
+
 import { db } from "../../firebase/firebase";
 import { useApp } from "../App";
+
 export default function SongRequest() {
   const navigate = useNavigate();
-  const {
-  showLoading,
-  hideLoading,
-} = useApp();
+
+  const { showLoading, hideLoading } = useApp();
+
   const [form, setForm] = useState({
     name: "",
     songName: "",
@@ -58,19 +58,10 @@ export default function SongRequest() {
       return;
     }
 
-    const serviceId = import.meta.env.VITE_EMAILJS_SERVICE_ID;
-    const templateId = import.meta.env.VITE_EMAILJS_TEMPLATE_ID;
-    const publicKey = import.meta.env.VITE_EMAILJS_PUBLIC_KEY;
-
-    if (!serviceId || !templateId || !publicKey) {
-      setError("Email service is not configured.");
-      return;
-    }
-    showLoading("LOADING")
     setLoading(true);
+    showLoading("LOADING");
 
     try {
-      // Step 1: Save request to Firestore.
       const requestData = {
         name: form.name.trim(),
         songName: form.songName.trim(),
@@ -80,28 +71,9 @@ export default function SongRequest() {
         createdAt: serverTimestamp(),
       };
 
-      const docRef = await addDoc(
+      await addDoc(
         collection(db, "lunchMusicRequests"),
         requestData,
-      );
-
-      // Step 2: Send notification email to Admin.
-      await emailjs.send(
-        serviceId,
-        templateId,
-        {
-          requester_name: form.name.trim(),
-          song_name: form.songName.trim(),
-          artist_name: form.artistName.trim(),
-          remark: form.remark.trim() || "No remark",
-          request_id: docRef.id,
-          submitted_at: new Date().toLocaleString("ja-JP", {
-            timeZone: "Asia/Tokyo",
-          }),
-        },
-        {
-          publicKey,
-        },
       );
 
       setForm({
@@ -138,8 +110,7 @@ export default function SongRequest() {
       <button
         type="button"
         onClick={() => navigate(-1)}
-        className="fixed z-10 text-xl font-bold transition-opacity hover:opacity-70"
-        style={{ cursor: "pointer" }}
+        className="fixed z-10 cursor-pointer text-xl font-bold transition-opacity hover:opacity-70"
       >
         ← 戻す
       </button>

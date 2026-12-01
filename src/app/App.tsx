@@ -60,6 +60,7 @@ import GlobalLoader from "./components/main_components/GlobalLoader";
 
 import { auth, db } from "../firebase/firebase";
 
+
 // =================================
 // Types
 // =================================
@@ -275,6 +276,7 @@ const routes = [
         path: "/admin/newdetails/:id",
         element: <NewsDetails />,
       },
+      
     ],
   },
 ];

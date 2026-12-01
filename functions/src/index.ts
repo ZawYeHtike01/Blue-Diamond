@@ -525,3 +525,121 @@ export const deleteMemberNote = onCall(
     }
   }
 );
+
+// =================================
+// Delete Gallery Image + ImageKit
+// =================================
+
+export const deleteGalleryImage = onCall(
+  {
+    secrets: [imageKitPrivateKey],
+    maxInstances: 5,
+  },
+  async (request) => {
+    // Authentication
+    if (!request.auth) {
+      throw new HttpsError(
+        "unauthenticated",
+        "Please sign in first."
+      );
+    }
+
+    const galleryId = request.data?.galleryId;
+
+    if (
+      typeof galleryId !== "string" ||
+      !galleryId.trim()
+    ) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Gallery ID is required."
+      );
+    }
+
+    try {
+      const adminDb = getFirestore();
+
+      const galleryRef = adminDb
+        .collection("gallery")
+        .doc(galleryId);
+
+      const snapshot = await galleryRef.get();
+
+      if (!snapshot.exists) {
+        throw new HttpsError(
+          "not-found",
+          "Gallery image not found."
+        );
+      }
+
+      const imageFileId = snapshot.data()?.imageFileId;
+
+      // Delete ImageKit image first.
+      if (
+        typeof imageFileId === "string" &&
+        imageFileId.trim()
+      ) {
+        const privateKey = imageKitPrivateKey.value();
+
+        if (!privateKey || !privateKey.trim()) {
+          throw new HttpsError(
+            "internal",
+            "ImageKit private key is not configured."
+          );
+        }
+
+        const basicAuth = Buffer.from(
+          `${privateKey}:`
+        ).toString("base64");
+
+        const response = await fetch(
+          `https://api.imagekit.io/v1/files/${encodeURIComponent(imageFileId)}`,
+          {
+            method: "DELETE",
+            headers: {
+              Authorization: `Basic ${basicAuth}`,
+            },
+          }
+        );
+
+        // Keep Firestore document if ImageKit deletion fails.
+        if (!response.ok && response.status !== 404) {
+          const errorText = await response.text();
+
+          console.error(
+            "ImageKit Gallery Delete Error:",
+            response.status,
+            errorText
+          );
+
+          throw new HttpsError(
+            "internal",
+            "ImageKit image deletion failed. Gallery data was not deleted."
+          );
+        }
+      }
+
+      // Delete Firestore document after ImageKit succeeds.
+      await galleryRef.delete();
+
+      return {
+        success: true,
+        message: "Gallery image deleted successfully.",
+      };
+    } catch (error) {
+      console.error(
+        "Delete Gallery Image Error:",
+        error
+      );
+
+      if (error instanceof HttpsError) {
+        throw error;
+      }
+
+      throw new HttpsError(
+        "internal",
+        "Failed to delete Gallery image."
+      );
+    }
+  }
+);
